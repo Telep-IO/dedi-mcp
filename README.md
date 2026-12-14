@@ -1,6 +1,8 @@
 # Dedi MCP server
 
-The official remote MCP server for [Dedi](https://dedi.run), dedicated multiplayer game server hosting. Your AI agent can launch a game server on its own VM, hand players a browser play link at `<id>.dedi.games`, add hours, check billing and clean up.
+The official remote MCP server for [Dedi](https://dedi.run), which spins up a game, single player or multiplayer, and shares a link so people can try it. Your AI agent can launch the game on its own VM, hand people a browser link at `<id>.dedi.games`, add hours, check billing and clean up.
+
+Current limits: A hosted game is one JavaScript file of 1 MiB or less, run on Node 24 with no outbound network, and it serves HTTP and WebSockets at its dedi.games link. Small single-file browser games work, single player included. Signed-in accounts can launch their own file; agents without an account launch Orbit. Multi-file web exports such as Godot or Unity WebGL, folders of assets, and native servers are not hosted yet.
 
 - Endpoint: `https://mcp.dedi.run/mcp` (Streamable HTTP)
 - Official MCP Registry name: `run.dedi/mcp`
@@ -43,7 +45,7 @@ Claude.ai and Claude Desktop: Settings > Connectors > Add custom connector > `ht
 | dedi_sign_in | Free | Start browser sign-in or sign-up, returns link and code |
 | dedi_sign_in_finish | Free | Wait for approval and return the account token |
 | dedi_account | Free | Email, balance, servers and launches |
-| dedi_launch_server | $0.12 per hour | Launch a server (supported game or your own Node.js server) |
+| dedi_launch_server | $0.12 per hour | Launch a game (Orbit, or your own single-file browser game when signed in) |
 | dedi_server_status | Free | Provisioning stage, play URL, expiry |
 | dedi_list_servers | Free | Every server on the account |
 | dedi_extend_server | $0.12 per hour | Add hours to a running server |
