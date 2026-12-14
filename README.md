@@ -2,7 +2,7 @@
 
 The official remote MCP server for [Dedi](https://dedi.run), which spins up a game, single player or multiplayer, and shares a link so people can try it. Your AI agent can launch the game on its own VM, hand people a browser link at `<id>.dedi.games`, add hours, check billing and clean up.
 
-Current limits: A hosted game is one JavaScript file of 1 MiB or less, run on Node 24 with no outbound network, and it serves HTTP and WebSockets at its dedi.games link. Small single-file browser games work, single player included. Signed-in accounts can launch their own file; agents without an account launch Orbit. Multi-file web exports such as Godot or Unity WebGL, folders of assets, and native servers are not hosted yet.
+Current limits: Web builds: upload a static web export (Godot Web, Unity WebGL, or any HTML5 game folder with index.html at its root, up to 100 MiB and 2000 files) and get a free 7 day link at <id>-play.dedi.games. Game servers: one JavaScript file of 1 MiB or less, run on Node 24 with no outbound network, serving HTTP and WebSockets at <id>.dedi.games. Native server binaries are not hosted yet.
 
 - Endpoint: `https://mcp.dedi.run/mcp` (Streamable HTTP)
 - Official MCP Registry name: `run.dedi/mcp`
@@ -53,6 +53,9 @@ Claude.ai and Claude Desktop: Settings > Connectors > Add custom connector > `ht
 | dedi_billing | Free | Balance, card payments and credit ledger |
 | dedi_top_up | $5 checkout | Stripe checkout link for $5 of credits |
 | dedi_server_logs | Free | Recent server output for debugging |
+| dedi_upload_web_build | Free, 7 day link | Host a Godot, Unity WebGL or HTML5 build up to 2 MiB inline; bigger builds use https://api.dedi.games/upload.py |
+| dedi_list_web_builds | Free | Web builds on the account with links and expiry |
+| dedi_delete_web_build | Free | Delete a web build |
 
 ## Paying with x402
 
