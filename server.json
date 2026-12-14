@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "run.dedi/mcp",
+  "title": "Dedi",
+  "description": "Launch dedicated multiplayer game servers with browser play links. Card credits or x402 USDC.",
+  "version": "0.1.0",
+  "websiteUrl": "https://mcp.dedi.run",
+  "repository": {
+    "url": "https://github.com/Telep-IO/dedi-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.dedi.run/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional. Bearer token from the dedi_sign_in tool for account tools. Free tools and x402 launches need none.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

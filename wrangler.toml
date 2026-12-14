@@ -1,0 +1,8 @@
+name = "dedi-mcp"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[routes]]
+pattern = "mcp.dedi.run"
+custom_domain = true
