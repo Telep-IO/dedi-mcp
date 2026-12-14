@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "run.dedi/mcp",
   "title": "Dedi",
-  "description": "Launch dedicated multiplayer game servers with browser play links. Card credits or x402 USDC.",
-  "version": "0.1.0",
+  "description": "Put a game online, single player or multiplayer, and share a browser link so people can try it.",
+  "version": "0.1.1",
   "websiteUrl": "https://mcp.dedi.run",
   "repository": {
     "url": "https://github.com/Telep-IO/dedi-mcp",
