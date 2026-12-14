@@ -3,7 +3,7 @@
   "name": "run.dedi/mcp",
   "title": "Dedi",
   "description": "Put a game online, single player or multiplayer: upload a web build or host a server, share a link.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "websiteUrl": "https://mcp.dedi.run",
   "repository": {
     "url": "https://github.com/Telep-IO/dedi-mcp",
