@@ -53,3 +53,13 @@ test("signed-in quote identifies top-up as next tool", async () => {
   }},{access_token:"fixture"});
   assert.equal(result.structuredContent.nextTool,"dedi_top_up");
 });
+
+test("Instant quote forwards the explicit tier and three-cent cap",async()=>{
+  const result=await call("dedi_wallet_deploy",{fetch(url,options){
+    const data=JSON.parse(options.body);
+    assert.equal(data.tier,"instant");
+    assert.equal(data.maxCents,3);
+    return Response.json({accepts:[],order:{cents:3}},{status:402});
+  }},{source:"game",tier:"instant",max_cents:3});
+  assert.equal(result.structuredContent.order.cents,3);
+});

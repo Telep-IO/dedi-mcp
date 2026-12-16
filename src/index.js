@@ -27,9 +27,9 @@ const PAY_NOTE = "Ask the user before spending. With an account token the cost c
 
 const TOOLS = [
   { name: "dedi_wallet_deploy", title: "Deploy a JavaScript game with USDC",
-    description: "No account. Upload one Node.js game file up to 1 MiB. Serve HTTP on port 8080. Omit payment for a free 402 quote. Validate order.sha256 and price. With spending authority, sign USDC on Base with order.nonce and repeat with order_id and the original source. Save id and private token. Use recover_only with the identical signature if interrupted. Never re-sign a pending order.",
+    description: "No account. Use tier vm ($0.12/hour) for one Node.js game file up to 1 MiB serving HTTP on port 8080. Use tier instant ($0.03/hour) for a 64 KiB sandboxed module exporting page and default init and message handlers. Omit payment for a free 402 quote. Validate order.sha256 and price. With spending authority, sign USDC on Base with order.nonce and repeat with order_id and the original source. Save id and private token. Use recover_only with the identical signature if interrupted. Never re-sign a pending order.",
     inputSchema: { type:"object", additionalProperties:false, required:["source","hours"], properties:{
-      source:{type:"string",minLength:1,maxLength:1048576}, hours:hoursProp,
+      source:{type:"string",minLength:1,maxLength:1048576}, hours:hoursProp, tier:{type:"string",enum:["vm","instant"],default:"vm"},
       max_cents:{type:"integer",minimum:1}, order_id:{type:"string"}, recover_only:{type:"boolean"}, ...payProp
     }}, annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true} },
   { name:"dedi_wallet_delete",title:"Delete a wallet server",
@@ -97,7 +97,8 @@ async function x402(gw, path, body, payment) {
     return { content: [{ type: "text", text: "Payment required. " + JSON.stringify(required) }], structuredContent: required, isError: true };
   }
   const resp = r.headers.get("PAYMENT-RESPONSE");
-  const meta = resp ? { "x402/payment-response": unb64(resp) } : undefined;
+  const extensions = r.headers.get("extension-responses");
+  const meta = resp ? { "x402/payment-response": unb64(resp), ...(extensions ? {"x402/extension-responses":unb64(extensions)} : {}) } : undefined;
   if (r.status >= 400) return { ...upstreamFail(r), ...(meta ? { _meta: meta } : {}) };
   const out = { http_status: r.status, ...r.data };
   if (out.status === "provisioning") out.next = "Poll dedi_server_status with id" + (out.token ? " and server_token=token" : "") + " every few seconds. Save the token; it is the only way to check or extend this server.";
@@ -122,11 +123,11 @@ async function callTool(gw, name, args = {}, meta, bearer) {
   const payment = (meta && meta["x402/payment"]) || args.x402_payment || null;
   switch (name) {
     case "dedi_wallet_deploy": {
-      if (!args.source || typeof args.source !== "string" || args.resources || args.private || args.tier && args.tier !== "vm")
-        return fail("Send one public Node.js game file without custom resources.");
+      if (!args.source || typeof args.source !== "string" || args.resources || args.private || args.tier !== undefined && !["vm","instant"].includes(args.tier))
+        return fail("Send one public vm or instant game without custom resources.");
       if (payment && !args.order_id) return fail("Use order_id from the original quote.");
       if (args.recover_only && !payment) return fail("Recovery requires the exact original payment.");
-      return x402(gw,"/agent/custom",{source:args.source,hours:args.hours,tier:"vm",
+      return x402(gw,"/agent/custom",{source:args.source,hours:args.hours,tier:args.tier ?? "vm",
         orderId:args.order_id,maxCents:args.max_cents,recoverOnly:args.recover_only || undefined},payment);
     }
     case "dedi_wallet_delete": {
@@ -302,7 +303,7 @@ const GUIDE = {
   limits: "Web builds: upload a static web export (Godot Web, Unity WebGL, or any HTML5 game folder with index.html at its root, up to 100 MiB and 2000 files) and get a free 7 day link at <id>-play.dedi.games. Game servers: one JavaScript file of 1 MiB or less, run on Node 24 with no outbound network, serving HTTP and WebSockets at <id>.dedi.games. Signed-in accounts can upload web builds and launch their own server file; agents without an account launch Orbit. Native server binaries are not hosted yet. The free CLI can run and verify them on your own Linux computer.",
   free_tier: "Free: download the Dedi CLI (Linux x86-64) and run, verify and play a game server on your own machine. No account. Install: " + SITE + "/download/",
   web_builds: "Free: a 7 day link per web build, up to 3 active builds per account, 100 MiB and 2000 files each, 10 uploads a day. Use dedi_upload_web_build for builds up to 2 MiB, or the upload script for bigger ones: curl -fsSO https://api.dedi.games/upload.py && DEDI_TOKEN=<token> python3 upload.py build.zip. Upload from a browser at " + SITE + "/upload/. Delete a build with dedi_delete_web_build.",
-  paid: "Hosted servers cost $0.12 per reserved hour, paid up front. Pay with prepaid card credits ($5 minimum top-up, about 41 hours) or, with no account, USDC on Base via x402 (120000 atomic units per hour).",
+  paid: "Instant rooms cost $0.03 per reserved hour. Dedicated servers cost $0.12 per reserved hour, paid up front. Pay with prepaid card credits ($5 minimum top-up, about 41 hours) or, with no account, USDC on Base via x402 (120000 atomic units per hour).",
   games: "Ready-made hosted game today: orbit (two player browser game, first to ten wins). Wallets via dedi_wallet_deploy and signed-in accounts can also host their own browser game, single player or multiplayer, as one JavaScript file of 1 MiB or less that answers HTTP on port 8080.",
   sign_in: "Call dedi_sign_in. The user opens the link, signs in with GitHub or Google (an account is created automatically on first sign-in) and enters the code. dedi_sign_in_finish returns a token for account tools.",
   agent_flow_with_account: ["dedi_sign_in", "dedi_sign_in_finish", "dedi_account (check balance)", "dedi_top_up if the balance is low", "dedi_launch_server", "dedi_server_status until ready", "share the play URL", "dedi_extend_server or dedi_delete_server"],

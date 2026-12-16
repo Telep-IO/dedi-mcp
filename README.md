@@ -103,3 +103,9 @@ Keep the order file and server token secret. After an interruption use
 `submit(file,source,{recoverOnly:true})`. Pending settlement needs reconciliation.
 For a failed launch, retry with `submit(file,source)` to reuse the credit for
 that same file. Never authorize a second transfer to resolve an uncertain first one.
+
+For a smaller game, pass `tier: "instant"` with `max_cents: 3` for one hour.
+The module must fit in 64 KiB, export an HTML `page` and default handlers
+`init(state)` and `message(state, player, msg)`. Use `/_dedi.js` for the browser
+client. There are no imports, timers or external network access. Keep the
+same tier when submitting payment. The Node signing example targets VM orders.
