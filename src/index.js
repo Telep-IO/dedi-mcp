@@ -27,9 +27,9 @@ const PAY_NOTE = "Ask the user before spending. With an account token the cost c
 
 const TOOLS = [
   { name: "dedi_wallet_deploy", title: "Deploy a JavaScript game with USDC",
-    description: "No account. Use tier vm ($0.12/hour) for one Node.js game file up to 1 MiB serving HTTP on port 8080. Use tier instant ($0.03/hour) for a 64 KiB sandboxed module exporting page and default init and message handlers. Omit payment for a free 402 quote. Validate order.sha256 and price. With spending authority, sign USDC on Base with order.nonce and repeat with order_id and the original source. Save id and private token. Use recover_only with the identical signature if interrupted. Never re-sign a pending order.",
+    description: "No account. To get a free automatic quote, set tier auto and max_cents. Use the returned order.tier explicitly for payment and recovery. Use tier vm ($0.12/hour) for one Node.js game file up to 1 MiB serving HTTP on port 8080. Use tier instant ($0.03/hour) for a 64 KiB sandboxed module exporting page and default init and message handlers. Omit payment for a free 402 quote. Validate order.sha256 and price. With spending authority, sign USDC on Base with order.nonce and repeat with order_id and the original source. Save id and private token. Use recover_only with the identical signature if interrupted. Never re-sign a pending order.",
     inputSchema: { type:"object", additionalProperties:false, required:["source","hours"], properties:{
-      source:{type:"string",minLength:1,maxLength:1048576}, hours:hoursProp, tier:{type:"string",enum:["vm","instant"],default:"vm"},
+      source:{type:"string",minLength:1,maxLength:1048576}, hours:hoursProp, tier:{type:"string",enum:["vm","instant","auto"],default:"vm"},
       max_cents:{type:"integer",minimum:1}, order_id:{type:"string"}, recover_only:{type:"boolean"}, ...payProp
     }}, annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true} },
   { name:"dedi_wallet_delete",title:"Delete a wallet server",
@@ -75,8 +75,8 @@ async function web(path, { method = "GET", token, body } = {}) {
   let data; try { data = JSON.parse(t); } catch { data = { raw: t.slice(0, 2000) }; }
   return { status: r.status, data };
 }
-async function gatewayFetch(service, path, { method = "GET", token, body, headers = {} } = {}) {
-  const h = { "user-agent": UA, accept: "application/json", ...headers };
+async function gatewayFetch(service, probe, path, { method = "GET", token, body, headers = {} } = {}) {
+  const h = { "user-agent": probe ? "Dedi-Probe/1" : UA, accept: "application/json", ...headers };
   if (token) h.authorization = "Bearer " + token;
   if (body !== undefined) h["content-type"] = "application/json";
   const r = await service.fetch(GATEWAY + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
@@ -123,8 +123,10 @@ async function callTool(gw, name, args = {}, meta, bearer) {
   const payment = (meta && meta["x402/payment"]) || args.x402_payment || null;
   switch (name) {
     case "dedi_wallet_deploy": {
-      if (!args.source || typeof args.source !== "string" || args.resources || args.private || args.tier !== undefined && !["vm","instant"].includes(args.tier))
+      if (!args.source || typeof args.source !== "string" || args.resources || args.private || args.tier !== undefined && !["vm","instant","auto"].includes(args.tier))
         return fail("Send one public vm or instant game without custom resources.");
+      if (args.tier==="auto" && (payment || args.order_id || !Number.isSafeInteger(args.max_cents) || args.max_cents<1))
+        return fail("Auto requires max_cents and an unsigned quote. For payment or recovery send the quoted order.tier.");
       if (payment && !args.order_id) return fail("Use order_id from the original quote.");
       if (args.recover_only && !payment) return fail("Recovery requires the exact original payment.");
       return x402(gw,"/agent/custom",{source:args.source,hours:args.hours,tier:args.tier ?? "vm",
@@ -420,7 +422,7 @@ export default {
       const auth = request.headers.get("authorization") || "";
       const bearer = /^Bearer\s+(dedi_[A-Za-z0-9_-]+)$/.test(auth) ? auth.replace(/^Bearer\s+/, "") : null;
       let body; try { body = await request.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
-      const gw = gatewayFetch.bind(null, env === undefined ? globalThis : env.GATEWAY);
+      const gw = gatewayFetch.bind(null, env === undefined ? globalThis : env.GATEWAY, request.headers.get("user-agent")?.startsWith("Dedi-Probe/"));
       const batch = Array.isArray(body);
       const out = (await Promise.all((batch ? body : [body]).map((m) => handleRpc(gw, m, bearer)))).filter(Boolean);
       if (!out.length) return new Response(null, { status: 202, headers: cors });

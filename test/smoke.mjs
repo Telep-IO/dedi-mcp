@@ -22,3 +22,22 @@ console.log("account(no token):", acct.result.isError, acct.result.content[0].te
 const bad = await rpc("tools/call", { name: "dedi_account", arguments: { access_token: "dedi_cli_invalid" } });
 console.log("account(bad token):", bad.result.isError, bad.result.content[0].text.slice(0, 120));
 if (process.env.SIGNIN === "1") { const s = await rpc("tools/call", { name: "dedi_sign_in", arguments: {} }); const d = s.result.structuredContent; console.log("sign_in:", s.result.isError, d && d.sign_in_url && d.sign_in_url.replace(/cli=.*/, "cli=<id>"), d && d.code ? "code ok" : ""); const f = await rpc("tools/call", { name: "dedi_sign_in_finish", arguments: { request_id: d.request_id, verifier: d.verifier, wait_seconds: 0 } }); console.log("sign_in_finish:", JSON.stringify(f.result.structuredContent)); }
+
+if (mod) {
+  const {default:assert}=await import("node:assert/strict");
+  const request = args => mod.fetch(new Request("https://mcp.dedi.run/mcp",{
+    method:"POST",headers:{"user-agent":"Dedi-Probe/1","content-type":"application/json"},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"dedi_wallet_deploy",arguments:args}})
+  }),{GATEWAY:{fetch:async(url,init)=>{
+    assert.equal(init.headers["user-agent"],"Dedi-Probe/1");
+    calls.push(JSON.parse(init.body));
+    return Response.json({error:"test"},{status:400});
+  }}});
+  const calls=[];
+  const args={source:"export default {}",tier:"auto",hours:1};
+  await request(args);
+  await request({...args,max_cents:3,order_id:"old"});
+  assert.equal(calls.length,0);
+  await request({...args,max_cents:3});
+  assert.deepEqual(calls,[{...args,maxCents:3}]);
+}
