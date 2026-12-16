@@ -64,11 +64,11 @@ async function web(path, { method = "GET", token, body } = {}) {
   let data; try { data = JSON.parse(t); } catch { data = { raw: t.slice(0, 2000) }; }
   return { status: r.status, data };
 }
-async function gw(path, { method = "GET", token, body, headers = {} } = {}) {
+async function gatewayFetch(service, path, { method = "GET", token, body, headers = {} } = {}) {
   const h = { "user-agent": UA, accept: "application/json", ...headers };
   if (token) h.authorization = "Bearer " + token;
   if (body !== undefined) h["content-type"] = "application/json";
-  const r = await fetch(GATEWAY + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
+  const r = await service.fetch(GATEWAY + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
   const t = await r.text();
   let data; try { data = JSON.parse(t); } catch { data = { raw: t.slice(0, 2000) }; }
   return { status: r.status, data, headers: r.headers };
@@ -76,7 +76,7 @@ async function gw(path, { method = "GET", token, body, headers = {} } = {}) {
 const upstreamFail = (r) => fail((r.data && r.data.error ? String(r.data.error).replace(/\.?$/, ".") : "Dedi gateway returned HTTP " + r.status + ".") + (r.status === 401 ? " Sign in again with dedi_sign_in." : ""), { http_status: r.status, ...(typeof r.data === "object" ? r.data : {}) });
 
 // Relay an x402 route on the gateway. 402 comes back as structuredContent with isError, per the x402 MCP transport.
-async function x402(path, body, payment) {
+async function x402(gw, path, body, payment) {
   const headers = {};
   if (payment) headers["PAYMENT-SIGNATURE"] = typeof payment === "string" ? payment : b64(payment);
   const r = await gw(path, { method: "POST", body, headers });
@@ -93,18 +93,20 @@ async function x402(path, body, payment) {
   return ok(out, meta);
 }
 
-async function liveRate() {
+async function liveRate(gw) {
   const r = await gw("/agent/games");
-  return r.status === 200 && Number.isInteger(r.data.centsPerHour ?? r.data.games?.[0]?.centsPerHour) ? (r.data.centsPerHour ?? r.data.games[0].centsPerHour) : 12;
+  const rate = r.data?.centsPerHour ?? r.data?.games?.[0]?.centsPerHour;
+  if (r.status !== 200 || !Number.isInteger(rate) || rate <= 0) throw Error("Live pricing unavailable");
+  return rate;
 }
-async function hardwareQuote(body) {
+async function hardwareQuote(gw, body) {
   const r = await gw("/v1/quote", { method: "POST", body });
   return r.status === 404 ? null : r;
 }
-async function overview(token) { return gw("/pilot/overview", { token }); }
+async function overview(gw, token) { return gw("/pilot/overview", { token }); }
 const shortId = () => hex(crypto.getRandomValues(new Uint8Array(3)));
 
-async function callTool(name, args = {}, meta, bearer) {
+async function callTool(gw, name, args = {}, meta, bearer) {
   const token = (typeof args.access_token === "string" && args.access_token.trim()) || bearer || null;
   const payment = (meta && meta["x402/payment"]) || args.x402_payment || null;
   switch (name) {
@@ -113,9 +115,9 @@ async function callTool(name, args = {}, meta, bearer) {
     case "dedi_pricing": {
       const hours = Number.isInteger(args.hours) ? args.hours : 1;
       if (hours < 1 || hours > 168) return fail("Choose 1 to 168 hours.");
-      const cph = await liveRate();
+      const cph = await liveRate(gw);
       const out = { hours, centsPerHour: cph, totalCents: hours * cph, totalUsd: (hours * cph / 100).toFixed(2), x402: { network: "eip155:8453 (Base)", asset: "USDC", atomicUnits: String(hours * cph * 10000), perHourAtomicUnits: String(cph * 10000) }, card: { minimumTopUpCents: MIN_TOP_UP_CENTS, hoursPerMinimumTopUp: Math.floor(MIN_TOP_UP_CENTS / cph) }, freeTier: "Running servers locally with the Dedi CLI is free and needs no account.", billing: "Hours are reserved and paid up front. A failed start returns the reserved credits." };
-      if (token) { const o = await overview(token); if (o.status === 200) out.balanceCents = o.data.balance; else out.balanceError = o.data?.error || "HTTP " + o.status; }
+      if (token) { const o = await overview(gw, token); if (o.status === 200) out.balanceCents = o.data.balance; else out.balanceError = o.data?.error || "HTTP " + o.status; }
       return ok(out);
     }
     case "dedi_sign_in": {
@@ -138,21 +140,21 @@ async function callTool(name, args = {}, meta, bearer) {
     }
     case "dedi_account": {
       if (!token) return fail(NEED_TOKEN);
-      const [me, o] = await Promise.all([gw("/v1/me", { token }), overview(token)]);
+      const [me, o] = await Promise.all([gw("/v1/me", { token }), overview(gw, token)]);
       if (o.status !== 200) return upstreamFail(o);
       const d = o.data;
       return ok({ email: me.data?.email ?? d.email, balanceCents: d.balance, frozen: d.frozen, joined: d.joined ? new Date(d.joined).toISOString() : undefined, hourlyCents: d.hourlyCents, liveBilling: d.liveBilling, servers: (d.games || []).map(slim), launches: d.launches || [], manage: GATEWAY + "/" });
     }
     case "dedi_list_servers": {
       if (!token) return fail(NEED_TOKEN);
-      const o = await overview(token); if (o.status !== 200) return upstreamFail(o);
+      const o = await overview(gw, token); if (o.status !== 200) return upstreamFail(o);
       return ok({ servers: (o.data.games || []).map(slim), launches: o.data.launches || [] });
     }
     case "dedi_quote": {
       const hours = args.hours === undefined ? 1 : args.hours;
       if (!Number.isInteger(hours) || hours < 1 || hours > 168) return fail("hours must be an integer from 1 to 168.");
       const body = { kind: args.kind || "server", resources: args.resources, hours };
-      const r = await hardwareQuote(body);
+      const r = await hardwareQuote(gw, body);
       if (r && r.status < 400) return ok({ ...r.data, next: r.data.available && r.data.kind === "server" ? "Show the user the hardware and price. After they agree, call dedi_launch_server with the same resources and cents_per_hour " + r.data.centsPerHour + "." : undefined });
       if (r) return upstreamFail(r);
       // Gateways without hardware quotes offer the standard server only.
@@ -161,7 +163,7 @@ async function callTool(name, args = {}, meta, bearer) {
       const kind = body.kind;
       if (kind === "web") return ok({ kind, hours, available: true, cents: 0, note: "Web builds are free for 7 days. Use dedi_upload_web_build." });
       if (kind !== "server" || !fitsStandard) return ok({ kind, hours, available: false, reason: kind === "server" ? "Only the standard server (2 vCPU, 2 GB) is open right now." : "Only server games and web builds are open right now." });
-      const cph = await liveRate();
+      const cph = await liveRate(gw);
       return ok({ kind, hours, available: true, serverType: "standard", hardware: { cpu: 2, ram: 2 }, centsPerHour: cph, cents: cph * hours });
     }
     case "dedi_launch_server": {
@@ -169,10 +171,10 @@ async function callTool(name, args = {}, meta, bearer) {
       const hours = args.hours;
       if (!Number.isInteger(hours) || hours < 1 || hours > 168) return fail("hours must be an integer from 1 to 168.");
       if (token) {
-        let cph = (await overview(token)).data?.hourlyCents || (await liveRate());
+        let cph = (await overview(gw, token)).data?.hourlyCents || (await liveRate(gw));
         const extra = {};
         if (args.resources || args.private) {
-          const q = await hardwareQuote({ kind: "server", resources: args.resources, hours });
+          const q = await hardwareQuote(gw, { kind: "server", resources: args.resources, hours });
           if (!q) return fail("Server sizes and private links are not open yet. Launch without resources or private.");
           if (q.status >= 400) return upstreamFail(q);
           if (!q.data.available) return fail(q.data.reason || "No server fits these resources.", q.data);
@@ -190,7 +192,9 @@ async function callTool(name, args = {}, meta, bearer) {
         if (r.status >= 400) return upstreamFail(r);
         return ok({ http_status: r.status, ...r.data, next: r.data.status === "provisioning" ? "Poll dedi_server_status with id every few seconds until status is ready, then share the play URL." : undefined });
       }
-      return x402("/agent/deploy", { game, hours }, payment);
+      if (args.source !== undefined || args.resources !== undefined || args.private)
+        return fail("Custom games, sized servers and private links require dedi_sign_in. No payment requested.");
+      return x402(gw, "/agent/deploy", { game, hours }, payment);
     }
     case "dedi_server_status": {
       if (!/^[a-f0-9]{24}$/.test(String(args.id || ""))) return fail("id must be the 24 character server id.");
@@ -202,9 +206,9 @@ async function callTool(name, args = {}, meta, bearer) {
     case "dedi_extend_server": {
       const hours = args.hours;
       if (!Number.isInteger(hours) || hours < 1 || hours > 168) return fail("hours must be an integer from 1 to 168.");
-      if (args.server_token) { if (!args.id) return fail("id is required."); return x402("/agent/extend", { id: String(args.id), token: String(args.server_token), hours }, payment); }
+      if (args.server_token) { if (!args.id) return fail("id is required."); return x402(gw, "/agent/extend", { id: String(args.id), token: String(args.server_token), hours }, payment); }
       if (!token) return fail("Pass an account token (account servers) or id and server_token (x402 servers).");
-      const o = await overview(token); if (o.status !== 200) return upstreamFail(o);
+      const o = await overview(gw, token); if (o.status !== 200) return upstreamFail(o);
       const g = (o.data.games || []).find((x) => (args.id && x.id === args.id) || (args.name && x.name === args.name));
       if (!g) return fail("Server not found on this account. Use dedi_list_servers.");
       const r = await gw("/pilot/extend", { method: "POST", token, body: { name: g.name, id: g.id, expires: g.expires, hours, maxCents: Number.isInteger(args.max_cents) ? args.max_cents : hours * (o.data.hourlyCents || 12) } });
@@ -219,7 +223,7 @@ async function callTool(name, args = {}, meta, bearer) {
     case "dedi_billing": {
       if (!token) return fail(NEED_TOKEN);
       const n = Math.min(Math.max(Number(args.limit) || 20, 1), 100);
-      const [o, p, l] = await Promise.all([overview(token), gw("/pilot/payments", { token }), gw("/pilot/ledger", { token })]);
+      const [o, p, l] = await Promise.all([overview(gw, token), gw("/pilot/payments", { token }), gw("/pilot/ledger", { token })]);
       if (o.status !== 200) return upstreamFail(o);
       const iso = (x) => (typeof x === "number" ? new Date(x).toISOString() : x);
       return ok({ balanceCents: o.data.balance, frozen: o.data.frozen, payments: (Array.isArray(p.data) ? p.data : []).slice(0, n).map((x) => ({ ...x, created_at: iso(x.created_at) })), ledger: (Array.isArray(l.data) ? l.data : []).slice(0, n).map((x) => ({ ...x, at: iso(x.at) })), topUp: "Call dedi_top_up for a $5 checkout link." });
@@ -279,7 +283,7 @@ const GUIDE = {
   contact: "jon@telep.io (Telep IO LLC, Valley City, Ohio)",
 };
 
-async function handleRpc(msg, bearer) {
+async function handleRpc(gw, msg, bearer) {
   const { id, method, params = {} } = msg || {};
   const reply = (result) => ({ jsonrpc: "2.0", id, result });
   const error = (code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
@@ -292,7 +296,7 @@ async function handleRpc(msg, bearer) {
     case "ping": return reply({});
     case "tools/list": return reply({ tools: TOOLS });
     case "tools/call": {
-      try { const r = await callTool(params.name, params.arguments || {}, params._meta, bearer); return r ? reply(r) : error(-32602, "Unknown tool: " + params.name); }
+      try { const r = await callTool(gw, params.name, params.arguments || {}, params._meta, bearer); return r ? reply(r) : error(-32602, "Unknown tool: " + params.name); }
       catch (e) { return reply(fail("Tool failed: " + ((e && e.message) || e))); }
     }
     case "resources/list": return reply({ resources: [{ uri: "dedi://guide", name: "guide", title: "How to use Dedi", mimeType: "application/json" }, { uri: "dedi://llms.txt", name: "llms.txt", title: "Dedi MCP llms.txt", mimeType: "text/markdown" }] });
@@ -373,7 +377,7 @@ const md = (body, status = 200) => new Response(body, { status, headers: { "cont
 const NOT_FOUND_MD = "# Not found\n\nThis path does not exist on the Dedi MCP server. The MCP endpoint is " + ORIGIN + "/mcp (POST JSON-RPC). Docs: " + ORIGIN + "/llms.txt. Server card: " + ORIGIN + "/.well-known/mcp/server-card.json. Product: " + SITE + "\n";
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
@@ -383,8 +387,9 @@ export default {
       const auth = request.headers.get("authorization") || "";
       const bearer = /^Bearer\s+(dedi_[A-Za-z0-9_-]+)$/.test(auth) ? auth.replace(/^Bearer\s+/, "") : null;
       let body; try { body = await request.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
+      const gw = gatewayFetch.bind(null, env === undefined ? globalThis : env.GATEWAY);
       const batch = Array.isArray(body);
-      const out = (await Promise.all((batch ? body : [body]).map((m) => handleRpc(m, bearer)))).filter(Boolean);
+      const out = (await Promise.all((batch ? body : [body]).map((m) => handleRpc(gw, m, bearer)))).filter(Boolean);
       if (!out.length) return new Response(null, { status: 202, headers: cors });
       return json(batch ? out : out[0]);
     }

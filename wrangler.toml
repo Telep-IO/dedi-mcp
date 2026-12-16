@@ -6,3 +6,7 @@ workers_dev = true
 [[routes]]
 pattern = "mcp.dedi.run"
 custom_domain = true
+
+[[services]]
+binding = "GATEWAY"
+service = "dedi-gateway"
