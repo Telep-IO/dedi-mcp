@@ -72,3 +72,34 @@ node test/smoke.mjs https://mcp.dedi.run   # test the live server
 ```
 
 Made by [Telep IO LLC](https://telep.io), Valley City, Ohio. Contact jon@telep.io. MIT license.
+
+## Deploy your own game without signing in
+
+Use `dedi_wallet_deploy` with `source`, `hours` and `max_cents` for a free quote.
+Use a wallet that supports choosing the EIP-3009 nonce. Check the file hash,
+recipient, Base USDC and amount, then sign with the quoted `order.nonce`.
+Repeat with `order_id` from `order.id` and the signed x402 payload in
+`_meta["x402/payment"]`. Save the private token from the response and poll
+`dedi_server_status`. Use `dedi_wallet_delete` with the token, id and confirm_id
+to remove the game. Deleting forfeits remaining time.
+
+[Node example](examples/wallet.mjs) for a viem-compatible signer, using direct HTTP.
+A quote sends the source to Dedi. The last three lines authorize and submit a
+real payment and wait for a game. Run them only within your spending authority.
+
+```js
+import { readFile } from "node:fs/promises";
+import { quote, authorize, submit, waitForPlay } from "./examples/wallet.mjs";
+const source = await readFile("server.mjs", "utf8");
+const terms = await quote(source, 1);
+const file = process.env.PRIVATE_ORDER_PATH;
+await authorize({account, terms, source, hours:1, maxCents:12, file});
+const server = await submit(file, source);
+console.log(await waitForPlay(server));
+```
+
+Use an existing signer as `account` and a fresh file path outside the repository.
+Keep the order file and server token secret. After an interruption use
+`submit(file,source,{recoverOnly:true})`. Pending settlement needs reconciliation.
+For a failed launch, retry with `submit(file,source)` to reuse the credit for
+that same file. Never authorize a second transfer to resolve an uncertain first one.

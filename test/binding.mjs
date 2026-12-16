@@ -31,3 +31,25 @@ test("custom source never falls back to a paid Orbit launch", async () => {
   assert.equal(called,false);
   assert.match(result.content[0].text,/dedi_sign_in/);
 });
+
+test("wallet deployment keeps source and cap, requires an order for payment", async () => {
+  const args={source:"game file",max_cents:12};
+  const service={fetch(url,options) {
+    assert.equal(url,"https://app.dedi.run/agent/custom");
+    assert.deepEqual(JSON.parse(options.body),{source:args.source,tier:"vm",hours:1,maxCents:12});
+    return Response.json({accepts:[],order:{id:"order"}},{status:402});
+  }};
+  const q=await call("dedi_wallet_deploy",service,args);
+  assert.equal(q.structuredContent.order.id,"order");
+  const bad=await call("dedi_wallet_deploy",service,{...args,x402_payment:"test"});
+  assert.match(bad.content[0].text,/order_id/);
+});
+
+test("signed-in quote identifies top-up as next tool", async () => {
+  const result=await call("dedi_quote",{fetch(url,options){
+    assert.equal(url,"https://app.dedi.run/pilot/quote");
+    assert.equal(options.headers.authorization,"Bearer fixture");
+    return Response.json({balance:0,cents:12,next:"checkout"});
+  }},{access_token:"fixture"});
+  assert.equal(result.structuredContent.nextTool,"dedi_top_up");
+});

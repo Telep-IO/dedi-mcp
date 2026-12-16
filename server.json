@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "run.dedi/mcp",
   "title": "Dedi",
-  "description": "Put a game online, single player or multiplayer: upload a web build or host a server, share a link.",
-  "version": "0.3.0",
+  "description": "Deploy a JS game with x402 USDC or credits, or share a static web build. Get a playable link.",
+  "version": "0.4.0",
   "websiteUrl": "https://mcp.dedi.run",
   "repository": {
     "url": "https://github.com/Telep-IO/dedi-mcp",

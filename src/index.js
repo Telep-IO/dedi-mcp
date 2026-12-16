@@ -9,7 +9,7 @@
 //  2. No account: x402 (USDC on Base). Paid tools return x402 PaymentRequired first; retry with the
 //     signed payment in _meta["x402/payment"] (or the x402_payment argument).
 
-const SERVER = { name: "run.dedi/mcp", title: "Dedi", version: "0.3.0" };
+const SERVER = { name: "run.dedi/mcp", title: "Dedi", version: "0.4.0" };
 const WEB_API = "https://api.dedi.games";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const GATEWAY = "https://app.dedi.run";
@@ -26,14 +26,25 @@ const resourcesProp = { type: "object", description: "Hardware the game needs. O
 const PAY_NOTE = "Ask the user before spending. With an account token the cost comes from prepaid credits. Without one the tool returns x402 PaymentRequired (USDC on Base, 120000 atomic units per hour); sign it and call again with _meta[\"x402/payment\"].";
 
 const TOOLS = [
+  { name: "dedi_wallet_deploy", title: "Deploy a JavaScript game with USDC",
+    description: "No account. Upload one Node.js game file up to 1 MiB. Serve HTTP on port 8080. Omit payment for a free 402 quote. Validate order.sha256 and price. With spending authority, sign USDC on Base with order.nonce and repeat with order_id and the original source. Save id and private token. Use recover_only with the identical signature if interrupted. Never re-sign a pending order.",
+    inputSchema: { type:"object", additionalProperties:false, required:["source","hours"], properties:{
+      source:{type:"string",minLength:1,maxLength:1048576}, hours:hoursProp,
+      max_cents:{type:"integer",minimum:1}, order_id:{type:"string"}, recover_only:{type:"boolean"}, ...payProp
+    }}, annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true} },
+  { name:"dedi_wallet_delete",title:"Delete a wallet server",
+    description:"Permanently remove a wallet server after approval. Repeat id as confirm_id. No refund for unused time.",
+    inputSchema:{type:"object",required:["id","confirm_id","server_token"],properties:{
+      id:{type:"string"},confirm_id:{type:"string"},server_token:{type:"string"}
+    }},annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true} },
   { name: "dedi_get_started", title: "How Dedi works", description: "Explain Dedi: what it is, the free local tier versus paid hosted servers, pricing, supported games, how to sign in or create an account, and how to install the CLI. Call this first if unsure. Free, no account.", inputSchema: { type: "object", properties: {} }, annotations: { ...RO, openWorldHint: false } },
   { name: "dedi_pricing", title: "Price and quote", description: "Quote a hosted Dedi game server for a number of hours: total in USD cents, the x402 USDC amount, and the $5 minimum card top-up. Uses the live hourly rate from the gateway. With an account token it also returns the current credit balance. Free.", inputSchema: { type: "object", properties: { hours: { ...hoursProp, default: 1 }, ...tokenProp } }, annotations: RO },
-  { name: "dedi_quote", title: "Quote hardware for a game", description: "Choose hardware for a game and get the price before launching. Pass kind (web, server, native or stream), the resources it needs (cpu cores, ram GB, disk GB, ports, gpu) and hours. Returns the cheapest server that fits, its hardware, cents per hour and the total. Standard servers are $0.12 per hour and bigger ones cost more. Web builds are free for 7 days. Native and streamed games are not open yet, and GPUs are not available. To launch at the quoted rate, pass the same resources and cents_per_hour to dedi_launch_server. Free, no account.", inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["web", "server", "native", "stream"], default: "server" }, resources: resourcesProp, hours: { ...hoursProp, default: 1 } } }, annotations: RO },
-  { name: "dedi_list_games", title: "List supported games", description: "List the ready-made games an agent can launch without an account (orbit, a two player browser game). Signed-in accounts can also launch their own single-file browser game, single player or multiplayer. Also returns the hourly price, the x402 network and asset, and the maximum reservation. Free, no account.", inputSchema: { type: "object", properties: {} }, annotations: RO },
+  { name: "dedi_quote", title: "Quote hardware for a game", description: "Choose hardware for a game and get the price before launching. Pass kind (web, server, native or stream), the resources it needs (cpu cores, ram GB, disk GB, ports, gpu) and hours. Returns the cheapest server that fits, its hardware, cents per hour and the total. Standard servers are $0.12 per hour and bigger ones cost more. Web builds are free for 7 days. Native and streamed games are not open yet, and GPUs are not available. To launch at the quoted rate, pass the same resources and cents_per_hour to dedi_launch_server. Free, no account.", inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["web", "server", "native", "stream"], default: "server" }, resources: resourcesProp, ...tokenProp, hours: { ...hoursProp, default: 1 } } }, annotations: RO },
+  { name: "dedi_list_games", title: "List supported games", description: "List the ready-made games an agent can launch without an account (orbit, a two player browser game). Use dedi_wallet_deploy or sign in to launch your own single-file browser game, single player or multiplayer. Also returns the hourly price, the x402 network and asset, and the maximum reservation. Free, no account.", inputSchema: { type: "object", properties: {} }, annotations: RO },
   { name: "dedi_sign_in", title: "Start sign in or sign up", description: "Start Dedi browser sign-in for a person. Returns a link and an 8 character code to show the user. They open the link, sign in with GitHub or Google (this creates the account if they are new) and enter the code. Then call dedi_sign_in_finish with request_id and verifier. The link expires in five minutes. Keep the verifier private; never show it to anyone. Free.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
   { name: "dedi_sign_in_finish", title: "Finish sign in", description: "Finish a sign-in started with dedi_sign_in. Waits up to about 25 seconds for the user to approve. Returns pending while they have not entered the code yet (call again), or an access token. Send the token as Authorization: Bearer <token> on later MCP requests, or as access_token. It stays valid for 7 days of use. Treat it like a password. Free.", inputSchema: { type: "object", properties: { request_id: { type: "string" }, verifier: { type: "string" }, wait_seconds: { type: "integer", minimum: 0, maximum: 25, default: 20 } }, required: ["request_id", "verifier"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
   { name: "dedi_account", title: "Account and balance", description: "Signed-in account summary: email, credit balance in cents, whether the account is frozen, the hourly rate, servers and launches in progress. Needs an account token. Free.", inputSchema: { type: "object", properties: { ...tokenProp } }, annotations: RO },
-  { name: "dedi_launch_server", title: "Launch a game server", description: "Put a game online on its own VM for a number of hours and get a shareable link at <id>.dedi.games that people open in a browser to try it. The game can be single player or multiplayer. $0.12 per reserved hour. " + PAY_NOTE + " Without an account only games from dedi_list_games can launch. Account mode can also run your own browser game as one JavaScript file (source: 1 MiB or less, Node 24, no outbound network, must answer HTTP 200 at / on port 8080, can use WebSockets). Launch returns provisioning first; poll dedi_server_status until the play URL is ready. Do not pay twice while it starts.", inputSchema: { type: "object", properties: { game: { type: "string", default: "orbit", description: "Supported game id from dedi_list_games" }, hours: { ...hoursProp, default: 1 }, name: { type: "string", description: "Account mode: lowercase server name, letters, digits and hyphens, up to 40. Default: game plus a short suffix." }, max_cents: { type: "integer", minimum: 1, description: "Account mode spending cap in cents. Default: the exact quote (hours x hourly rate)." }, source: { type: "string", description: "Account mode only, optional: your own Node.js game server source instead of a supported game." }, resources: { ...resourcesProp, description: "Account mode only, optional: hardware from dedi_quote. Omit for the standard server." }, cents_per_hour: { type: "integer", minimum: 1, description: "Account mode: the cents_per_hour dedi_quote returned. The launch fails if the price changed." }, private: { type: "boolean", default: false, description: "Account mode only: give the game a private link. Only people with the link (it carries a key) can play." }, ...tokenProp, ...payProp }, required: ["hours"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+  { name: "dedi_launch_server", title: "Launch a game server", description: "Put a game online on its own VM for a number of hours and get a shareable link at <id>.dedi.games that people open in a browser to try it. The game can be single player or multiplayer. $0.12 per reserved hour. " + PAY_NOTE + " For custom source without an account call dedi_wallet_deploy instead. Account mode can also run your own browser game as one JavaScript file (source: 1 MiB or less, Node 24, no outbound network, must answer HTTP 200 at / on port 8080, can use WebSockets). Launch returns provisioning first; poll dedi_server_status until the play URL is ready. Do not pay twice while it starts.", inputSchema: { type: "object", properties: { game: { type: "string", default: "orbit", description: "Supported game id from dedi_list_games" }, hours: { ...hoursProp, default: 1 }, name: { type: "string", description: "Account mode: lowercase server name, letters, digits and hyphens, up to 40. Default: game plus a short suffix." }, max_cents: { type: "integer", minimum: 1, description: "Account mode spending cap in cents. Default: the exact quote (hours x hourly rate)." }, source: { type: "string", description: "Account mode only, optional: your own Node.js game server source instead of a supported game." }, resources: { ...resourcesProp, description: "Account mode only, optional: hardware from dedi_quote. Omit for the standard server." }, cents_per_hour: { type: "integer", minimum: 1, description: "Account mode: the cents_per_hour dedi_quote returned. The launch fails if the price changed." }, private: { type: "boolean", default: false, description: "Account mode only: give the game a private link. Only people with the link (it carries a key) can play." }, ...tokenProp, ...payProp }, required: ["hours"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
   { name: "dedi_server_status", title: "Server status and play URL", description: "Check a Dedi server: provisioning stage, failure reason, or once ready the play URL, expiry and hours used. Account servers need the account token. Servers paid with x402 need the server_token returned at launch. Free.", inputSchema: { type: "object", properties: { id: { type: "string", description: "24 character server id" }, server_token: { type: "string", description: "x402 servers: the private token returned by dedi_launch_server" }, ...tokenProp }, required: ["id"] }, annotations: RO },
   { name: "dedi_list_servers", title: "List my servers", description: "List every server on the signed-in account with status, play URL, expiry and cost, plus launches still provisioning. Needs an account token. Free.", inputSchema: { type: "object", properties: { ...tokenProp } }, annotations: RO },
   { name: "dedi_extend_server", title: "Add hours to a server", description: "Add hours to a running Dedi server so it stays up longer. $0.12 per hour. " + PAY_NOTE + " Account mode: pass id or name. x402 mode: pass id and server_token; the payer must be the wallet that launched it. Maximum total reservation is seven days.", inputSchema: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, hours: hoursProp, server_token: { type: "string" }, max_cents: { type: "integer", minimum: 1, description: "Account mode spending cap in cents. Default: the exact quote." }, ...tokenProp, ...payProp }, required: ["hours"] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
@@ -110,6 +121,19 @@ async function callTool(gw, name, args = {}, meta, bearer) {
   const token = (typeof args.access_token === "string" && args.access_token.trim()) || bearer || null;
   const payment = (meta && meta["x402/payment"]) || args.x402_payment || null;
   switch (name) {
+    case "dedi_wallet_deploy": {
+      if (!args.source || typeof args.source !== "string" || args.resources || args.private || args.tier && args.tier !== "vm")
+        return fail("Send one public Node.js game file without custom resources.");
+      if (payment && !args.order_id) return fail("Use order_id from the original quote.");
+      if (args.recover_only && !payment) return fail("Recovery requires the exact original payment.");
+      return x402(gw,"/agent/custom",{source:args.source,hours:args.hours,tier:"vm",
+        orderId:args.order_id,maxCents:args.max_cents,recoverOnly:args.recover_only || undefined},payment);
+    }
+    case "dedi_wallet_delete": {
+      if (!args.id || args.confirm_id!==args.id || !args.server_token) return fail("Confirm the server id and supply its private token.");
+      const r=await gw("/agent/delete",{method:"POST",body:{id:args.id,confirm:args.id},token:args.server_token});
+      return r.status===200 ? ok({deleted:args.id}) : upstreamFail(r);
+    }
     case "dedi_get_started": return ok(GUIDE);
     case "dedi_list_games": { const r = await gw("/agent/games"); return r.status === 200 ? ok({ ...r.data, priceUsdPerHour: (r.data.games?.[0]?.centsPerHour ?? 12) / 100, docs: SITE + "/agent-api/" }) : upstreamFail(r); }
     case "dedi_pricing": {
@@ -154,6 +178,12 @@ async function callTool(gw, name, args = {}, meta, bearer) {
       const hours = args.hours === undefined ? 1 : args.hours;
       if (!Number.isInteger(hours) || hours < 1 || hours > 168) return fail("hours must be an integer from 1 to 168.");
       const body = { kind: args.kind || "server", resources: args.resources, hours };
+      if (token && body.kind === "server") {
+        const q=await gw("/pilot/quote",{method:"POST",token,body:{...body,name:"quote"}});
+        if(q.status!==200) return upstreamFail(q);
+        return ok({...q.data,kind:"server",hours,available:q.data.next!=="unavailable" && q.data.next!=="payment_review",
+          nextTool:q.data.next==="checkout"?"dedi_top_up":q.data.next==="launch"?"dedi_launch_server":null});
+      }
       const r = await hardwareQuote(gw, body);
       if (r && r.status < 400) return ok({ ...r.data, next: r.data.available && r.data.kind === "server" ? "Show the user the hardware and price. After they agree, call dedi_launch_server with the same resources and cents_per_hour " + r.data.centsPerHour + "." : undefined });
       if (r) return upstreamFail(r);
@@ -170,6 +200,7 @@ async function callTool(gw, name, args = {}, meta, bearer) {
       const game = String(args.game || "orbit").toLowerCase();
       const hours = args.hours;
       if (!Number.isInteger(hours) || hours < 1 || hours > 168) return fail("hours must be an integer from 1 to 168.");
+      if (token && payment) return fail("Choose a single payment method. No charge made.");
       if (token) {
         let cph = (await overview(gw, token)).data?.hourlyCents || (await liveRate(gw));
         const extra = {};
@@ -187,13 +218,13 @@ async function callTool(gw, name, args = {}, meta, bearer) {
           if (args.private) extra.private = true;
         }
         const body = { name: args.name || game + "-" + shortId(), hours, maxCents: Number.isInteger(args.max_cents) ? args.max_cents : hours * cph, ...extra };
-        if (args.source) body.source = String(args.source); else body.example = game;
+        if (args.source !== undefined) body.source = args.source; else body.example = game;
         const r = await gw("/pilot/launch", { method: "POST", token, body });
         if (r.status >= 400) return upstreamFail(r);
         return ok({ http_status: r.status, ...r.data, next: r.data.status === "provisioning" ? "Poll dedi_server_status with id every few seconds until status is ready, then share the play URL." : undefined });
       }
       if (args.source !== undefined || args.resources !== undefined || args.private)
-        return fail("Custom games, sized servers and private links require dedi_sign_in. No payment requested.");
+        return fail("Use dedi_wallet_deploy for custom source, or dedi_sign_in for sizing and private links. No payment requested.");
       return x402(gw, "/agent/deploy", { game, hours }, payment);
     }
     case "dedi_server_status": {
@@ -272,10 +303,11 @@ const GUIDE = {
   free_tier: "Free: download the Dedi CLI (Linux x86-64) and run, verify and play a game server on your own machine. No account. Install: " + SITE + "/download/",
   web_builds: "Free: a 7 day link per web build, up to 3 active builds per account, 100 MiB and 2000 files each, 10 uploads a day. Use dedi_upload_web_build for builds up to 2 MiB, or the upload script for bigger ones: curl -fsSO https://api.dedi.games/upload.py && DEDI_TOKEN=<token> python3 upload.py build.zip. Upload from a browser at " + SITE + "/upload/. Delete a build with dedi_delete_web_build.",
   paid: "Hosted servers cost $0.12 per reserved hour, paid up front. Pay with prepaid card credits ($5 minimum top-up, about 41 hours) or, with no account, USDC on Base via x402 (120000 atomic units per hour).",
-  games: "Ready-made hosted game today: orbit (two player browser game, first to ten wins). Signed-in accounts can also host their own browser game, single player or multiplayer, as one JavaScript file of 1 MiB or less that answers HTTP on port 8080.",
+  games: "Ready-made hosted game today: orbit (two player browser game, first to ten wins). Wallets via dedi_wallet_deploy and signed-in accounts can also host their own browser game, single player or multiplayer, as one JavaScript file of 1 MiB or less that answers HTTP on port 8080.",
   sign_in: "Call dedi_sign_in. The user opens the link, signs in with GitHub or Google (an account is created automatically on first sign-in) and enters the code. dedi_sign_in_finish returns a token for account tools.",
   agent_flow_with_account: ["dedi_sign_in", "dedi_sign_in_finish", "dedi_account (check balance)", "dedi_top_up if the balance is low", "dedi_launch_server", "dedi_server_status until ready", "share the play URL", "dedi_extend_server or dedi_delete_server"],
   agent_flow_for_web_build: ["dedi_sign_in", "dedi_sign_in_finish", "dedi_upload_web_build (or upload.py for builds over 2 MiB)", "share the -play.dedi.games link", "dedi_delete_web_build when done"],
+  custom_wallet_flow: ["dedi_wallet_deploy with source and hours", "validate source hash and USDC quote", "sign order.nonce with spending authority", "repeat with order_id and payment", "save id and token", "poll dedi_server_status"],
   agent_flow_with_wallet: ["dedi_list_games", "dedi_launch_server (returns x402 PaymentRequired)", "ask the user, sign the payment", "dedi_launch_server again with _meta[\"x402/payment\"]", "save id and token", "dedi_server_status with server_token until ready"],
   rules: "Always ask the user before spending money or deleting a server or build. Never show the sign-in verifier or tokens to anyone.",
   cli: "Coding agents with a shell can also use the CLI: dedi login (browser pairing), dedi launch --orbit. Docs: " + SITE + "/docs/",
@@ -335,7 +367,7 @@ const LLMS = [
   "- The user has a Godot, Unity WebGL or HTML5 game and wants a link people can play: sign in, then dedi_upload_web_build (free for 7 days).",
   "- The user asks what Dedi costs, which games it hosts, or wants to check, extend or delete a Dedi server.",
   "- The user wants to create a Dedi account, sign in, top up credits or see billing history from an agent.",
-  "- Do not use it for general cloud hosting, arbitrary containers, server-side web apps, or native server binaries (signed-in accounts may upload static web builds and their own single-file game server; agents without an account launch the games dedi_list_games returns).", "",
+  "- Do not use it for general cloud hosting, arbitrary containers, server-side web apps, or native server binaries (signed-in accounts may upload static web builds and their own single-file game server; agents without an account can use dedi_wallet_deploy for their own JS game or dedi_launch_server for Orbit).", "",
   "## Install",
   "- Claude Code: claude mcp add --transport http dedi " + ORIGIN + "/mcp",
   "- Codex CLI: codex mcp add dedi --url " + ORIGIN + "/mcp",
