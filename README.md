@@ -31,6 +31,57 @@ Cursor, VS Code, Windsurf and other clients:
 
 Claude.ai and Claude Desktop: Settings > Connectors > Add custom connector > `https://mcp.dedi.run/mcp`
 
+VS Code (GitHub Copilot):
+
+```
+code --add-mcp '{"name":"dedi","type":"http","url":"https://mcp.dedi.run/mcp"}'
+```
+
+Gemini CLI:
+
+```
+gemini mcp add --transport http dedi https://mcp.dedi.run/mcp
+```
+
+## Claude Code skill
+
+`skills/dedi/SKILL.md` teaches an agent to pick the right hosting (free web build, Instant room or dedicated VM), show the price, launch the game and return the play link. It works for single player and multiplayer games.
+
+Copy it into your skills folder:
+
+```
+mkdir -p ~/.claude/skills/dedi && curl -fsSL https://dedi.run/skills/dedi/SKILL.md -o ~/.claude/skills/dedi/SKILL.md
+```
+
+Or install it with the skills CLI:
+
+```
+npx skills add Telep-IO/dedi-mcp
+```
+
+Or as a Claude Code plugin:
+
+```
+/plugin marketplace add Telep-IO/dedi-mcp
+/plugin install dedi@dedi
+```
+
+## From zero to a play link
+
+1. Connect the server with one of the lines above.
+2. Ask: "Put my game online with Dedi and give me the link."
+3. The agent quotes the price. Web builds are free for 7 days. Instant rooms are $0.03 per hour. Dedicated VMs start at $0.12 per hour.
+4. Pay from account credits after a browser sign-in, or let a wallet agent pay per launch with x402 USDC on Base.
+5. The agent waits until the game is running, checks the link and returns it.
+
+Quotes, the game list, sign-in and status checks are free and need no key.
+
+## Listings
+
+- Official MCP Registry: `run.dedi/mcp`
+- [Glama connector listing](https://glama.ai/mcp/connectors/run.dedi/mcp), rated A for tool definitions
+- Setup page: https://dedi.run/mcp/
+
 ## Sign in from an agent
 
 `dedi_sign_in` returns a link and a code for the person. They sign in with GitHub or Google (that creates the account the first time) and enter the code. `dedi_sign_in_finish` returns a token (`dedi_cli_...`) that stays valid for 7 days of use. Send it as `Authorization: Bearer <token>` on the MCP connection, or pass it as `access_token` to account tools. This is the same browser pairing the `dedi login` CLI command uses.
