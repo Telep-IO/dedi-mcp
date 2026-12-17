@@ -1,0 +1,22 @@
+{
+  "name": "dedi",
+  "owner": {
+    "name": "Telep IO LLC",
+    "email": "jon@telep.io"
+  },
+  "metadata": {
+    "description": "Dedi skill for Claude Code: put a game online and return a playable link.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "dedi",
+      "description": "Launch a game on Dedi, single player or multiplayer, and return the playable link.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/dedi"
+      ]
+    }
+  ]
+}
