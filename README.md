@@ -5,9 +5,23 @@ The official remote MCP server for [Dedi](https://dedi.run), which spins up a ga
 Current limits: Web builds: upload a static web export (Godot Web, Unity WebGL, or any HTML5 game folder with index.html at its root, up to 100 MiB and 2000 files) and get a free 7 day link at <id>-play.dedi.games. Game servers: one JavaScript file of 1 MiB or less, run on Node 24 with no outbound network, serving HTTP and WebSockets at <id>.dedi.games. Native server binaries are not hosted yet.
 
 - Endpoint: `https://mcp.dedi.run/mcp` (Streamable HTTP)
-- Official MCP Registry name: `run.dedi/mcp`
+- Official MCP Registry name: `run.dedi/multiplayer-game-hosting`
 - Free: list games, quotes, sign-in, status
 - Hosting: Instant rooms $0.03 per hour, dedicated servers from $0.12, paid from prepaid card credits (sign in, $5 minimum top-up) or per launch with [x402](https://www.x402.org/) in USDC on Base with no account
+
+## Starter games
+
+Small multiplayer games in one file each, ready to copy or hand to your agent. All are MIT licensed and run as an Instant room.
+
+| Game | Shows how to |
+| --- | --- |
+| [starter.mjs](examples/games/starter.mjs) | share one number between players |
+| [four-in-a-row.mjs](examples/games/four-in-a-row.mjs) | seat two players, take turns and check moves on the server |
+| [buzzer-quiz.mjs](examples/games/buzzer-quiz.mjs) | keep answers secret and score up to 32 people |
+| [sketch-board.mjs](examples/games/sketch-board.mjs) | stream drawing and catch up people who join late |
+| [star-dash.mjs](examples/games/star-dash.mjs) | run a real-time loop with `tick()` |
+
+Try: "Launch examples/games/buzzer-quiz.mjs on Dedi for one hour and give me the link. Tell me the price first."
 
 ## Install
 
@@ -78,7 +92,7 @@ Quotes, the game list, sign-in and status checks are free and need no key.
 
 ## Listings
 
-- Official MCP Registry: `run.dedi/mcp`
+- Official MCP Registry: `run.dedi/multiplayer-game-hosting` (previously `run.dedi/mcp`)
 - [Glama connector listing](https://glama.ai/mcp/connectors/run.dedi/mcp), rated A for tool definitions
 - Setup page: https://dedi.run/mcp/
 

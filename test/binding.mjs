@@ -111,3 +111,43 @@ test("Instant pricing uses the live Instant rate", async () => {
   assert.equal(r.structuredContent.totalCents,6);
   assert.equal(r.structuredContent.x402.atomicUnits,"60000");
 });
+
+const rpc = async (path, body, env, headers = {}) => { const r = await worker.fetch(new Request("https://mcp.dedi.run" + path, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }) }), env); return { status: r.status, auth: r.headers.get("www-authenticate"), body: await r.json() }; };
+const silent = { fetch() { throw Error("gateway should not be called"); } };
+
+test("free rooms stay hidden until switched on", async () => {
+  const names = async (env) => (await rpc("/mcp", { method: "tools/list" }, env)).body.result.tools.map((t) => t.name);
+  assert.equal((await names({ GATEWAY: silent })).includes("dedi_publish_free"), false);
+  assert.equal((await names({ GATEWAY: silent, FREE_ROOMS: "1" }))[0], "dedi_publish_free");
+  assert.ok((await rpc("/mcp", { method: "tools/call", params: { name: "dedi_publish_free", arguments: { html: "x" } } }, { GATEWAY: silent })).body.error);
+  const llms = async (env) => (await worker.fetch(new Request("https://mcp.dedi.run/llms.txt"), env)).text();
+  assert.doesNotMatch(await llms({}), /dedi_publish_free/); assert.match(await llms({ FREE_ROOMS: "1" }), /dedi_publish_free/);
+});
+
+test("free publishing forwards the caller's network with the shared secret", async () => {
+  const GATEWAY = { fetch(url, o) {
+    assert.equal(url, "https://app.dedi.run/guest/rooms"); assert.equal(o.headers["x-dedi-client-ip"], "7.7.7.7"); assert.equal(o.headers["x-dedi-proxy"], "secret");
+    return Response.json({ id: "a", play: "https://a.example/", claim_url: "https://app.dedi.run/#keep-room=a", expires: "soon" });
+  } };
+  const r = await rpc("/mcp", { method: "tools/call", params: { name: "dedi_publish_free", arguments: { html: "<p>x</p>" } } }, { GATEWAY, FREE_ROOMS: "1", MCP_PROXY_SECRET: "secret" }, { "cf-connecting-ip": "7.7.7.7" });
+  assert.match(r.body.result.structuredContent.tell_the_user, /a\.example/);
+});
+
+test("the directory endpoint needs OAuth and has no wallet, checkout or token tools", async () => {
+  const env = { OAUTH: "1", GATEWAY: { fetch(url, o) { return Response.json(o.headers.authorization === "Bearer dedi_cli_good" ? (url.endsWith("/v1/me") ? { owner: "x" } : { centsPerHour: 12, balance: 100, plans: {}, keep_url: "x", instant: { available: true, centsPerHour: 3 } }) : { error: "Session expired" }, { status: o.headers.authorization === "Bearer dedi_cli_good" || url.endsWith("/agent/games") ? 200 : 401 }); } } };
+  for (const h of [{}, { authorization: "Bearer dedi_cli_old" }]) { const r = await rpc("/mcp/account", { method: "initialize" }, env, h); assert.equal(r.status, 401); assert.match(r.auth, /resource_metadata="https:\/\/mcp\.dedi\.run\/\.well-known\/oauth-protected-resource\/mcp\/account"/); }
+  const meta = await (await worker.fetch(new Request("https://mcp.dedi.run/.well-known/oauth-protected-resource/mcp/account"), env)).json();
+  assert.equal(meta.resource, "https://mcp.dedi.run/mcp/account"); assert.deepEqual(meta.authorization_servers, ["https://app.dedi.run"]);
+  const auth = { authorization: "Bearer dedi_cli_good" };
+  const { tools } = (await rpc("/mcp/account", { method: "tools/list" }, env, auth)).body.result;
+  assert.ok(tools.length >= 12);
+  assert.doesNotMatch(JSON.stringify(tools), /x402|USDC|wallet|access_token|server_token|dedi_sign_in|top.up|checkout|stripe/i);
+  for (const t of tools) { assert.ok(t.title && t.name.length <= 64); assert.ok(t.annotations.readOnlyHint === true || t.annotations.destructiveHint === true, t.name); }
+  assert.ok((await rpc("/mcp/account", { method: "tools/call", params: { name: "dedi_top_up" } }, env, auth)).body.error);
+  for (const name of ["dedi_pricing", "dedi_get_started", "dedi_list_games", "dedi_list_web_builds"]) {
+    if (name === "dedi_list_web_builds") continue;
+    const r = await rpc("/mcp/account", { method: "tools/call", params: { name, arguments: { hours: 2 } } }, env, auth);
+    assert.doesNotMatch(JSON.stringify(r.body), /x402|USDC|top.?up|keep_url|"plans":\{/i, name);
+  }
+  assert.equal((await rpc("/mcp/account", { method: "tools/list" }, { GATEWAY: silent }, { ...auth, accept: "application/json" })).status, 404);
+});

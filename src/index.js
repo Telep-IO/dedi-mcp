@@ -9,7 +9,7 @@
 //  2. No account: x402 (USDC on Base). Paid tools return x402 PaymentRequired first; retry with the
 //     signed payment in _meta["x402/payment"] (or the x402_payment argument).
 
-const SERVER = { name: "run.dedi/mcp", title: "Dedi", version: "0.5.0" };
+const SERVER = { name: "run.dedi/multiplayer-game-hosting", title: "Dedi: multiplayer game hosting", version: "0.6.0" };
 const WEB_API = "https://api.dedi.games";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const GATEWAY = "https://app.dedi.run";
@@ -59,7 +59,53 @@ const TOOLS = [
   { name: "dedi_delete_web_build", title: "Delete a web build", description: "Delete a web build on the signed-in account. Its link stops working within a minute and the files are removed. Confirm with the user first. Needs an account token.", inputSchema: { type: "object", properties: { id: { type: "string", description: "10 character build id from the play link" }, ...tokenProp }, required: ["id"] }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
 ];
 
-const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-allow-headers": "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, last-event-id", "access-control-expose-headers": "mcp-session-id, mcp-protocol-version" };
+// Free 24 hour rooms, listed only when FREE_ROOMS=1. The gateway enforces every limit.
+const FREE_TOOLS = [
+  { name: "dedi_publish_free", title: "Publish a game free, no account",
+    description: "Put a browser game online for 24 hours, free, with no account or payment, and get a link people can open to play. Send html for one complete HTML page (up to 48 KiB, scripts inside the page), or source for a multiplayer Instant module (up to 64 KiB, exports page and default init and message handlers, 8 players unless config.maxPlayers raises it to at most 32). Multiplayer example: " + STARTER + ". Returns play, the link to share, and claim_url, a private link its owner can open to move the game to an account and keep it online longer. The game is public to anyone with the link.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      html: { type: "string", minLength: 1, maxLength: 49152, description: "One complete HTML page. Use html or source, not both." },
+      source: { type: "string", minLength: 1, maxLength: 65536, description: "An Instant module for multiplayer. Use html or source, not both." },
+      name: { type: "string", maxLength: 40, description: "Short name for the game" } } },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+  { name: "dedi_delete_free", title: "Delete a free room",
+    description: "Take a free room offline now. Needs the id and private token returned by dedi_publish_free.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id", "token"], properties: { id: { type: "string" }, token: { type: "string" } } },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true } },
+];
+const freeRooms = (env) => env?.FREE_ROOMS === "1";
+const toolsFor = (env) => (freeRooms(env) ? [...FREE_TOOLS, ...TOOLS] : TOOLS);
+
+// /mcp/account is for app directories. It signs in with OAuth and has no wallet, checkout or upgrade tools,
+// because those directories do not allow crypto transfers or selling credits.
+const ACCOUNT_TEXT = {
+  dedi_get_started: "Explain what Dedi hosts, the limits and the hourly rates.",
+  dedi_pricing: "Quote hosting for a number of hours. Set tier instant for an Instant room or vm (default) for a dedicated server. Returns the total in US cents and the account's credit balance.",
+  dedi_list_games: "List the ready-made demo games and the hourly rates.",
+  dedi_quote: "Choose dedicated server hardware for a game and return its price and the account's balance.",
+  dedi_launch_server: "Put a game online for a number of hours, using credits already on the account, and get a link people open in a browser. Set tier instant for a room running an ES module of 64 KiB or less that exports page and default init and message handlers. Set tier vm for a dedicated server running one Node 24 file of 1 MiB or less that answers HTTP 200 at / on port 8080. If the result says provisioning, check dedi_server_status until it is ready.",
+  dedi_server_status: "Check a server on the account: provisioning stage, failure reason, or the play link, expiry and hours used.",
+  dedi_extend_server: "Add hours to a running server or Instant room at its own hourly rate, using credits already on the account.",
+  dedi_billing: "Credit balance, past payments and credit history for the account.",
+  dedi_upload_web_build: "Host a static web game build and get a link anyone can open in a browser for 7 days. Works for Godot Web exports, Unity WebGL builds and HTML5 games with index.html at the root. Send files inline, up to 2 MiB in total.",
+};
+const HIDDEN = new Set(["dedi_wallet_deploy", "dedi_wallet_delete", "dedi_sign_in", "dedi_sign_in_finish", "dedi_top_up"]);
+const HIDDEN_PROPS = ["access_token", "x402_payment", "server_token"];
+const ACCOUNT_TOOLS = TOOLS.filter((t) => !HIDDEN.has(t.name)).map((t) => ({
+  ...t, description: ACCOUNT_TEXT[t.name] || t.description.replace(/ Needs an account token\./g, "").replace(/ Free\.$/, ""),
+  inputSchema: { ...t.inputSchema, properties: Object.fromEntries(Object.entries(t.inputSchema.properties || {}).filter(([k]) => !HIDDEN_PROPS.includes(k))
+    .map(([k, v]) => [k, v.description ? { ...v, description: v.description.replace(/^Account mode( only)?(, optional)?:? ?\.? ?/, "").replace(/^./, (c) => c.toUpperCase()) } : v])) },
+  annotations: t.annotations.readOnlyHint ? t.annotations : { ...t.annotations, destructiveHint: true },
+}));
+const ACCOUNT_GUIDE = () => ({ what: GUIDE.what, limits: "Web builds: a static export with index.html at its root, free for 7 days. Instant rooms: one module of 64 KiB or less, 8 players unless config.maxPlayers raises it, up to 32. Dedicated servers: one Node 24 file of 1 MiB or less.", rates: "Instant rooms use 3 cents of credit per hour. Dedicated servers use 12 cents or more.", plans: SITE + "/pricing/", example: STARTER, contact: GUIDE.contact });
+// Payment and upgrade details never leave the account endpoint.
+const STRIP = new Set(["x402", "card", "topUp", "nextTool", "keep_url", "plans", "claim_url", "freeTier"]);
+const strip = (v) => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !STRIP.has(k)).map(([k, x]) => [k, strip(x)])) : v;
+const ACCOUNT_INSTRUCTIONS = "Dedi puts browser games online, single player or multiplayer, and returns a link people open to play. These tools act on the signed-in Dedi account and use credits already on it.";
+const RESOURCE_META = ORIGIN + "/.well-known/oauth-protected-resource/mcp/account";
+const challenge = () => json({ error: "invalid_token", error_description: "Sign in to Dedi to continue" }, 401, { "www-authenticate": 'Bearer error="invalid_token", error_description="Sign in to Dedi to continue", resource_metadata="' + RESOURCE_META + '", scope="account"' });
+
+const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-allow-headers": "content-type, accept, authorization, mcp-session-id, mcp-protocol-version, last-event-id", "access-control-expose-headers": "mcp-session-id, mcp-protocol-version, www-authenticate" };
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj, null, 2), { status, headers: { "content-type": "application/json; charset=utf-8", ...cors, ...extra } });
 const ok = (data, meta) => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data, ...(meta ? { _meta: meta } : {}) });
 const fail = (msg, data) => ({ content: [{ type: "text", text: msg }], ...(data ? { structuredContent: data } : {}), isError: true });
@@ -139,6 +185,13 @@ async function callTool(gw, name, args = {}, meta, bearer) {
       if (args.recover_only && !payment) return fail("Recovery requires the exact original payment.");
       return x402(gw,"/agent/custom",{source:args.source,hours:args.hours,tier:args.tier ?? "vm",
         orderId:args.order_id,maxCents:args.max_cents,recoverOnly:args.recover_only || undefined},payment);
+    }
+    case "dedi_publish_free": case "dedi_delete_free": {
+      if (!gw.free) return null;
+      if (name === "dedi_delete_free") { const r = await gw("/guest/delete", { method: "POST", body: { id: String(args.id || ""), token: String(args.token || "") } }); return r.status === 200 ? ok(r.data) : upstreamFail(r); }
+      if ((typeof args.html === "string") === (typeof args.source === "string")) return fail("Send either html or source.");
+      const r = await gw("/guest/rooms", { method: "POST", body: { html: args.html, source: args.source, name: args.name }, headers: gw.network });
+      return r.status === 200 ? ok({ ...r.data, tell_the_user: "Your game is live at " + r.data.play + " until " + r.data.expires + ". To keep it, open your private link: " + r.data.claim_url }) : upstreamFail(r);
     }
     case "dedi_wallet_delete": {
       if (!args.id || args.confirm_id!==args.id || !args.server_token) return fail("Confirm the server id and supply its private token.");
@@ -334,7 +387,7 @@ const GUIDE = {
   contact: "jon@telep.io (Telep IO LLC, Valley City, Ohio)",
 };
 
-async function handleRpc(gw, msg, bearer) {
+async function handleRpc(gw, msg, bearer, env, account) {
   const { id, method, params = {} } = msg || {};
   const reply = (result) => ({ jsonrpc: "2.0", id, result });
   const error = (code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
@@ -342,20 +395,32 @@ async function handleRpc(gw, msg, bearer) {
   switch (method) {
     case "initialize": {
       const v = PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[1];
-      return reply({ protocolVersion: v, capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } }, serverInfo: { name: SERVER.name, title: SERVER.title, version: SERVER.version, websiteUrl: SITE }, instructions: INSTRUCTIONS });
+      return reply({ protocolVersion: v, capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } }, serverInfo: { name: SERVER.name, title: SERVER.title, version: SERVER.version, websiteUrl: SITE }, instructions: account ? ACCOUNT_INSTRUCTIONS : (freeRooms(env) ? "To publish a game with no account or payment, use dedi_publish_free: it is free for 24 hours. " : "") + INSTRUCTIONS });
     }
     case "ping": return reply({});
-    case "tools/list": return reply({ tools: TOOLS });
+    case "tools/list": return reply({ tools: account ? ACCOUNT_TOOLS : toolsFor(env) });
     case "tools/call": {
+      if (account) {
+        if (!ACCOUNT_TOOLS.some((t) => t.name === params.name)) return error(-32602, "Unknown tool: " + params.name);
+        if (params.name === "dedi_get_started") return reply(ok(ACCOUNT_GUIDE()));
+        const { access_token, x402_payment, server_token, ...args } = params.arguments || {};
+        try {
+          const r = await callTool(gw, params.name, args, undefined, bearer);
+          if (!r.structuredContent) return reply(r);
+          const data = strip(r.structuredContent);
+          return reply({ ...(r.isError ? { ...r, structuredContent: data } : ok(data)) });
+        } catch (e) { return reply(fail("Tool failed: " + ((e && e.message) || e))); }
+      }
       try { const r = await callTool(gw, params.name, params.arguments || {}, params._meta, bearer); return r ? reply(r) : error(-32602, "Unknown tool: " + params.name); }
       catch (e) { return reply(fail("Tool failed: " + ((e && e.message) || e))); }
     }
-    case "resources/list": return reply({ resources: [{ uri: "dedi://guide", name: "guide", title: "How to use Dedi", mimeType: "application/json" }, { uri: "dedi://llms.txt", name: "llms.txt", title: "Dedi MCP llms.txt", mimeType: "text/markdown" }] });
+    case "resources/list": if (account) return reply({ resources: [] }); return reply({ resources: [{ uri: "dedi://guide", name: "guide", title: "How to use Dedi", mimeType: "application/json" }, { uri: "dedi://llms.txt", name: "llms.txt", title: "Dedi MCP llms.txt", mimeType: "text/markdown" }] });
     case "resources/read":
+      if (account) return error(-32602, "Unknown resource");
       if (params.uri === "dedi://guide") return reply({ contents: [{ uri: params.uri, mimeType: "application/json", text: JSON.stringify(GUIDE, null, 2) }] });
-      if (params.uri === "dedi://llms.txt") return reply({ contents: [{ uri: params.uri, mimeType: "text/markdown", text: LLMS }] });
+      if (params.uri === "dedi://llms.txt") return reply({ contents: [{ uri: params.uri, mimeType: "text/markdown", text: llms(env) }] });
       return error(-32602, "Unknown resource");
-    case "prompts/list": return reply({ prompts: [{ name: "host_a_game", title: "Put a game online", description: "Start a Dedi server and share a play link", arguments: [{ name: "hours", description: "Hours to reserve", required: false }] }] });
+    case "prompts/list": if (account) return reply({ prompts: [] }); return reply({ prompts: [{ name: "host_a_game", title: "Put a game online", description: "Start a Dedi server and share a play link", arguments: [{ name: "hours", description: "Hours to reserve", required: false }] }] });
     case "prompts/get":
       if (params.name === "host_a_game") return reply({ messages: [{ role: "user", content: { type: "text", text: "Use the Dedi tools to put a game, single player or multiplayer, online for " + (params.arguments?.hours || 1) + " hour(s). Pick the cheapest hosting that fits, tell me the price and what will be uploaded, and ask me before uploading or paying. If I have no token, start dedi_sign_in or use x402 if I have a wallet. Give me the play link when the server is ready." } }] });
       return error(-32602, "Unknown prompt");
@@ -376,6 +441,9 @@ const SERVER_CARD = {
   payments: { protocols: ["x402"], network: "eip155:8453", asset: "USDC", transport: "_meta[\"x402/payment\"]", pricePerHourAtomic: "120000" },
   tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description })),
 };
+const serverCard = (env) => ({ ...SERVER_CARD, tools: toolsFor(env).map((t) => ({ name: t.name, title: t.title, description: t.description })) });
+const freeText = "Free with no account: dedi_publish_free puts one HTML page or an Instant multiplayer module online for 24 hours.";
+const llms = (env) => (freeRooms(env) ? LLMS.replace("## Tools\n", "## Tools\n" + FREE_TOOLS.map((t) => "- " + t.name + ": " + t.description).join("\n") + "\n").replace("## Install\n", "- " + freeText + "\n\n## Install\n") : LLMS);
 
 const LLMS = [
   "# Dedi MCP server", "",
@@ -401,7 +469,7 @@ const LLMS = [
   "## Links",
   "- Product: " + SITE + " (pricing " + SITE + "/pricing/, agent HTTP API " + SITE + "/agent-api/, llms.txt " + SITE + "/llms.txt)",
   "- Server card: " + ORIGIN + "/.well-known/mcp/server-card.json",
-  "- Official MCP Registry name: run.dedi/mcp",
+  "- Official MCP Registry name: run.dedi/multiplayer-game-hosting (previously run.dedi/mcp)",
   "- Source: https://github.com/Telep-IO/dedi-mcp", "",
   "## Company", "- Telep IO LLC, PO Box 187, Valley City, OH 44280, USA. Contact jon@telep.io.", "",
 ].join("\n");
@@ -431,7 +499,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
+    if (env?.OAUTH === "1" && url.pathname === "/.well-known/oauth-protected-resource/mcp/account")
+      return json({ resource: ORIGIN + "/mcp/account", resource_name: "Dedi", authorization_servers: [GATEWAY], scopes_supported: ["account"], bearer_methods_supported: ["header"], resource_documentation: SITE + "/mcp/", resource_policy_uri: SITE + "/privacy/", resource_tos_uri: SITE + "/terms/" }, 200, { "cache-control": "public, max-age=3600" });
+    const account = env?.OAUTH === "1" && /^\/mcp\/account\/?$/.test(url.pathname);
+    if (account || url.pathname === "/mcp" || url.pathname === "/mcp/") {
       if (request.method === "GET") return new Response("This server does not open an SSE stream. POST JSON-RPC to /mcp.", { status: 405, headers: { allow: "POST, OPTIONS", ...cors } });
       if (request.method === "DELETE") return new Response(null, { status: 204, headers: cors });
       if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: cors });
@@ -439,16 +510,25 @@ export default {
       const bearer = /^Bearer\s+(dedi_[A-Za-z0-9_-]+)$/.test(auth) ? auth.replace(/^Bearer\s+/, "") : null;
       let body; try { body = await request.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400); }
       const gw = gatewayFetch.bind(null, env === undefined ? globalThis : env.GATEWAY, request.headers.get("user-agent")?.startsWith("Dedi-Probe/"));
+      gw.free = freeRooms(env);
+      // The gateway limits free rooms by network, and trusts this header only with the shared secret.
+      gw.network = env?.MCP_PROXY_SECRET ? { "x-dedi-proxy": env.MCP_PROXY_SECRET, "x-dedi-client-ip": request.headers.get("cf-connecting-ip") || "" } : {};
+      if (account) {
+        if (!bearer) return challenge();
+        const me = await gw("/v1/me", { token: bearer });
+        if (me.status === 401) return challenge();
+        if (me.status !== 200) return json({ error: "temporarily_unavailable", error_description: "Dedi is unavailable. Try again shortly." }, 503);
+      }
       const batch = Array.isArray(body);
-      const out = (await Promise.all((batch ? body : [body]).map((m) => handleRpc(gw, m, bearer)))).filter(Boolean);
+      const out = (await Promise.all((batch ? body : [body]).map((m) => handleRpc(gw, m, bearer, env, account)))).filter(Boolean);
       if (!out.length) return new Response(null, { status: 202, headers: cors });
       return json(batch ? out : out[0]);
     }
-    if (["/.well-known/mcp/server-card.json", "/.well-known/mcp.json", "/server-card.json"].includes(url.pathname)) return json(SERVER_CARD, 200, { "cache-control": "public, max-age=3600" });
-    if (url.pathname === "/llms.txt") return md(LLMS);
+    if (["/.well-known/mcp/server-card.json", "/.well-known/mcp.json", "/server-card.json"].includes(url.pathname)) return json(serverCard(env), 200, { "cache-control": "public, max-age=3600" });
+    if (url.pathname === "/llms.txt") return md(llms(env));
     if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n\nSitemap: " + ORIGIN + "/sitemap.xml\n", { headers: { "content-type": "text/plain; charset=utf-8", ...cors } });
     if (url.pathname === "/sitemap.xml") return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + ORIGIN + '/</loc></url><url><loc>' + ORIGIN + '/llms.txt</loc></url></urlset>\n', { headers: { "content-type": "application/xml; charset=utf-8", ...cors } });
-    if (url.pathname === "/" || url.pathname === "/index.html") { if (wantsMd(request)) return md(LLMS); return new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8", vary: "Accept", "cache-control": "public, max-age=3600", ...cors } }); }
+    if (url.pathname === "/" || url.pathname === "/index.html") { if (wantsMd(request)) return md(llms(env)); return new Response(freeRooms(env) ? HTML.replace("<h2>Install</h2>", "<p>" + freeText + "</p><h2>Install</h2>") : HTML, { headers: { "content-type": "text/html; charset=utf-8", vary: "Accept", "cache-control": "public, max-age=3600", ...cors } }); }
     if (wantsMd(request)) return md(NOT_FOUND_MD, 404);
     if (/application\/json/i.test(request.headers.get("accept") || "")) return json({ error: "not_found", message: "No such path. MCP endpoint: " + ORIGIN + "/mcp. Docs: " + ORIGIN + "/llms.txt" }, 404);
     return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not found | Dedi MCP server</title></head><body style="font-family:system-ui;max-width:640px;margin:60px auto;padding:0 24px"><h1>Not found</h1><p>This path does not exist. The MCP endpoint is <code>' + ORIGIN + '/mcp</code>. See the <a href="/">install guide</a> or <a href="/llms.txt">llms.txt</a>.</p></body></html>', { status: 404, headers: { "content-type": "text/html; charset=utf-8", vary: "Accept", ...cors } });
