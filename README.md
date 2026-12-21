@@ -7,7 +7,7 @@ Current limits: Web builds: upload a static web export (Godot Web, Unity WebGL, 
 - Endpoint: `https://mcp.dedi.run/mcp` (Streamable HTTP)
 - Official MCP Registry name: `run.dedi/mcp`
 - Free: list games, quotes, sign-in, status
-- Hosted servers: $0.12 per reserved hour, paid from prepaid card credits (sign in, $5 minimum top-up) or per launch with [x402](https://www.x402.org/) in USDC on Base with no account
+- Hosting: Instant rooms $0.03 per hour, dedicated servers from $0.12, paid from prepaid card credits (sign in, $5 minimum top-up) or per launch with [x402](https://www.x402.org/) in USDC on Base with no account
 
 ## Install
 
@@ -84,7 +84,7 @@ Quotes, the game list, sign-in and status checks are free and need no key.
 
 ## Sign in from an agent
 
-`dedi_sign_in` returns a link and a code for the person. They sign in with GitHub or Google (that creates the account the first time) and enter the code. `dedi_sign_in_finish` returns a token (`dedi_cli_...`) that stays valid for 7 days of use. Send it as `Authorization: Bearer <token>` on the MCP connection, or pass it as `access_token` to account tools. This is the same browser pairing the `dedi login` CLI command uses.
+`dedi_sign_in` returns a link and a code for the person. They sign in with GitHub, Google or an email link (that creates the account the first time) and enter the code. `dedi_sign_in_finish` returns a token (`dedi_cli_...`) that stays valid for 7 days of use. Send it as `Authorization: Bearer <token>` on the MCP connection, or pass it as `access_token` to account tools. This is the same browser pairing the `dedi login` CLI command uses.
 
 ## Tools
 
@@ -96,10 +96,10 @@ Quotes, the game list, sign-in and status checks are free and need no key.
 | dedi_sign_in | Free | Start browser sign-in or sign-up, returns link and code |
 | dedi_sign_in_finish | Free | Wait for approval and return the account token |
 | dedi_account | Free | Email, balance, servers and launches |
-| dedi_launch_server | $0.12 per hour | Launch a game (Orbit, or your own single-file browser game when signed in) |
+| dedi_launch_server | From $0.03 per hour | Launch Orbit or your own game. `tier: "instant"` is the $0.03 room, `vm` a dedicated server |
 | dedi_server_status | Free | Provisioning stage, play URL, expiry |
 | dedi_list_servers | Free | Every server on the account |
-| dedi_extend_server | $0.12 per hour | Add hours to a running server |
+| dedi_extend_server | Server's own rate | Add hours to a running server or room |
 | dedi_delete_server | Free | Delete a server (needs the name twice) |
 | dedi_billing | Free | Balance, card payments and credit ledger |
 | dedi_top_up | $5 checkout | Stripe checkout link for $5 of credits |

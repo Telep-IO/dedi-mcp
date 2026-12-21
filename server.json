@@ -3,7 +3,7 @@
   "name": "run.dedi/mcp",
   "title": "Dedi",
   "description": "Deploy a JS game with x402 USDC or credits, or share a static web build. Get a playable link.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "websiteUrl": "https://mcp.dedi.run",
   "repository": {
     "url": "https://github.com/Telep-IO/dedi-mcp",
