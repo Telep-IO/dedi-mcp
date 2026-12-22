@@ -10,3 +10,7 @@ custom_domain = true
 [[services]]
 binding = "GATEWAY"
 service = "dedi-gateway"
+
+[vars]
+FREE_ROOMS = "1"
+OAUTH = "1"
