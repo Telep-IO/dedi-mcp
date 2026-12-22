@@ -10,3 +10,8 @@ custom_domain = true
 [[services]]
 binding = "GATEWAY"
 service = "dedi-gateway"
+
+[vars]
+# Production rollout: free 24 hour rooms and OAuth for app directories.
+FREE_ROOMS = "1"
+OAUTH = "1"
