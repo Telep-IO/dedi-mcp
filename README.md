@@ -1,5 +1,7 @@
 # Dedi MCP server
 
+[![Dedi MCP server](https://mcprush.com/badge/dedi-mcp/card.svg)](https://mcprush.com/to/dedi-mcp?ref=badge)
+
 The official remote MCP server for [Dedi](https://dedi.run), which spins up a game, single player or multiplayer, and shares a link so people can try it. Your AI agent can launch the game on its own VM, hand people a browser link at `<id>.dedi.games`, add hours, check billing and clean up.
 
 Current limits: Web builds: upload a static web export (Godot Web, Unity WebGL, or any HTML5 game folder with index.html at its root, up to 100 MiB and 2000 files) and get a free 7 day link at <id>-play.dedi.games. Game servers: one JavaScript file of 1 MiB or less, run on Node 24 with no outbound network, serving HTTP and WebSockets at <id>.dedi.games. Native server binaries are not hosted yet.
